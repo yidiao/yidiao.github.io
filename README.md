@@ -28,10 +28,10 @@ npm run preview
 
 ## GitHub Pages
 
-仓库初始保持私有，提交代码不会触发发布。个人账户的 Pages 站点对互联网公开，即使源码仓库私有。GitHub Free 只能从公开仓库发布。请在决定公开网站后再执行下面的步骤。
+访问 [Yidiao 的个人站](https://yidiao.github.io/)。仓库和网站均公开，切勿提交个人资料、密钥或扫描文件。提交代码不会自动更新线上站点。
 
-1. 确认账号和仓库符合 [GitHub Pages 使用条件](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
-2. 在仓库 Settings → Pages 中将 Source 设为 GitHub Actions。
-3. 在 Actions → Publish Pages → Run workflow 中选 main，勾选确认公开并运行。每次更新站点都需手动触发。
+1. 在本地验证改动并推送到 main 分支。
+2. 在 [Publish Pages](https://github.com/yidiao/yidiao.github.io/actions/workflows/pages.yml) 选择 Run workflow，选 main，勾选确认公开并运行。
+3. 等待部署完成，打开站点检查新版本。发布源在 Settings → Pages 中配置为 GitHub Actions。
 
 构建只发布 dist。相对路径可兼容个人域名和项目子路径。识别基于 Tesseract.js 和 Tesseract 语言数据，PDF 处理使用 pdf-lib，压缩包使用 fflate。
