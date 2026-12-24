@@ -225,8 +225,16 @@ function redraw(){
   if(!proof)return
   compare(false)
   $('inspect').classList.toggle('checker',$('format').value==='transparent')
-  paint($('paper'),proof,Number($('strength').value),$('format').value==='transparent')
+  paint($('paper'),proof,Number($('strength').value),$('format').value==='transparent',fineMode())
 }
+const fineMode=()=>$('fine').ariaPressed==='true'
+function setEffect(fine){
+  $('fine').ariaPressed=String(fine)
+  $('binary').ariaPressed=String(!fine)
+  redraw()
+}
+$('fine').onclick=()=>setEffect(true)
+$('binary').onclick=()=>setEffect(false)
 $('strength').oninput=()=>{
   cancelAnimationFrame(frame)
   frame=requestAnimationFrame(redraw)
@@ -235,11 +243,16 @@ $('standard').onclick=()=>{$('strength').value='50';redraw()}
 $('format').onchange=()=>{updateDownload();redraw()}
 $('compare').onclick=()=>compare($('original').hidden)
 $('zoom').onclick=()=>{
+  $('zoomTools').append($('fine').parentElement,$('compare'))
+  $('lightbox').append($('inkAdjust'))
   $('large').append($('inspect'))
   $('lightbox').showModal()
 }
 $('dismiss').onclick=()=>$('lightbox').close()
 $('lightbox').onclose=()=>{
+  $('finish').append($('fine').parentElement)
+  $('tuning').append($('inkAdjust'))
+  $('zoom').before($('compare'))
   $('proof').insertBefore($('inspect'),$('proof').lastElementChild)
   $('inspect').classList.remove('actual')
 }
@@ -274,7 +287,7 @@ async function processScan(index){
       if(innerWidth<761)$('source').scrollIntoView({block:'start'})
     }else{
       const format=$('format').value
-      const blob=await saveScans(pages,proof,{format,signal,progress,
+      const blob=await saveScans(pages,proof,{format,signal,progress,fine:fineMode(),
         size:$('size').value,merge:merged(),strength:Number($('strength').value)})
       signal.throwIfAborted()
       const title=pages.length===1?pages[0].file.name.replace(/\.[^.]*$/,''):'文档'

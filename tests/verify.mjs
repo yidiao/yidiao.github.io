@@ -4,6 +4,7 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import {getDocument,OPS} from 'pdfjs-dist/legacy/build/pdf.mjs'
 import {unzipSync} from 'fflate'
 import assert from 'node:assert/strict'
+import {checkInk} from './ink.mjs'
 const dir=process.env.LIVE?'.test-output/live/':'.test-output/'
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:4813}})
@@ -37,6 +38,7 @@ try {
     inputs.push({name:i+'.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')})
   }
   assert.equal(await page.getAttribute('#bw','aria-pressed'),'true')
+  await checkInk(page,dir)
   const fixture=await page.evaluate(()=>{
     const c=document.createElement('canvas')
     c.width=940;c.height=540

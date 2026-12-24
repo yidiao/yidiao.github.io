@@ -26,21 +26,21 @@ export async function analyze(page,index,signal){
   const worker=new Worker(new URL('./paper.worker.js',import.meta.url),{type:'module'})
   let abort
   try {
-    const scores=await new Promise((resolve,reject)=>{
+    const {scores,detail}=await new Promise((resolve,reject)=>{
       abort=()=>reject(signal.reason)
       signal.addEventListener('abort',abort,{once:true})
       worker.onerror=reject
       worker.onmessage=e=>resolve(e.data)
       worker.postMessage({pixels,width,height},[pixels.buffer])
     })
-    return {width,height,scores,index}
+    return {width,height,scores,detail,index}
   }finally{
     signal.removeEventListener('abort',abort)
     worker.terminate()
   }
 }
 
-// A single 1-bit mask feeds preview, PNG and PDF. A set bit is white.
+// In the strictly binary mode a set bit is white.
 // Drop isolated dots while preserving connected strokes and punctuation.
 function mask({scores,width,height},strength){
   const threshold=Math.round(10+128*((100-strength)/100)**2)
@@ -58,9 +58,26 @@ function mask({scores,width,height},strength){
   return bits
 }
 
-export function paint(canvas,photo,strength,transparent=false){
+// Use the same tonal curve for the preview and both output formats.
+// White remains pure white, and the transparent version uses black ink
+// with coverage in the alpha channel (no white fringe on coloured paper).
+function tones({detail},strength){
+  const lut=new Uint8Array(256)
+  const amount=(strength-50)/50
+  const start=12-amount*(amount>0?12:110)
+  const end=230-amount*(amount>0?155:25)
+  for(let i=0;i<256;i++){
+    const t=Math.min(1,Math.max(0,(i-start)/(end-start)))
+    lut[i]=Math.round(255*(1-t*(.6+.4*t*(3-2*t))))
+  }
+  const gray=new Uint8Array(detail.length)
+  for(let i=0;i<gray.length;i++)gray[i]=lut[detail[i]]
+  return gray
+}
+
+export function paint(canvas,photo,strength,transparent=false,fine=true){
   const {width,height}=photo
-  const bits=mask(photo,strength)
+  const pixels=fine?tones(photo,strength):mask(photo,strength)
   const stride=Math.ceil(width/8)
   if(canvas.width!==width || canvas.height!==height){
     canvas.width=width
@@ -70,28 +87,30 @@ export function paint(canvas,photo,strength,transparent=false){
   const image=ctx.createImageData(width,height)
   const data=image.data
   for(let y=0,i=0;y<height;y++)for(let x=0;x<width;x++,i+=4){
-    const white=bits[y*stride+(x>>3)]&(128>>(x&7))
-    if(white && transparent)continue
-    if(white)data[i]=data[i+1]=data[i+2]=255
-    data[i+3]=255
+    const shade=fine?pixels[i>>2]:(pixels[y*stride+(x>>3)]&(128>>(x&7))?255:0)
+    if(transparent)data[i+3]=255-shade
+    else {
+      data[i]=data[i+1]=data[i+2]=shade
+      data[i+3]=255
+    }
   }
   ctx.putImageData(image,0,0)
 }
 
-async function png(photo,strength,transparent){
+async function png(photo,strength,transparent,fine){
   const canvas=document.createElement('canvas')
-  paint(canvas,photo,strength,transparent)
+  paint(canvas,photo,strength,transparent,fine)
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
   canvas.width=canvas.height=1
   if(!blob)throw Error('PNG encoding failed')
   return blob
 }
 
-async function append(doc,photo,strength,size,pdf){
+async function append(doc,photo,strength,size,pdf,fine){
   const {width,height}=photo
-  const image=doc.context.flateStream(mask(photo,strength),{
+  const image=doc.context.flateStream(fine?tones(photo,strength):mask(photo,strength),{
     Type:'XObject',Subtype:'Image',Width:width,Height:height,
-    ColorSpace:'DeviceGray',BitsPerComponent:1,Interpolate:false
+    ColorSpace:'DeviceGray',BitsPerComponent:fine?8:1,Interpolate:false
   })
   let [w,h]=size==='auto'?[width*72/200,height*72/200]:
     size==='a4'?pdf.PageSizes.A4:pdf.PageSizes.Letter
@@ -104,7 +123,7 @@ async function append(doc,photo,strength,size,pdf){
     pdf.drawObject(ref),pdf.popGraphicsState())
 }
 
-export async function saveScans(pages,preview,{size,merge,strength,format,signal,progress}){
+export async function saveScans(pages,preview,{size,merge,strength,format,signal,progress,fine=true}){
   const image=format!=='pdf'
   const zip=pages.length>1 && (image || !merge)
   const pdf=image?null:await import('pdf-lib')
@@ -116,12 +135,12 @@ export async function saveScans(pages,preview,{size,merge,strength,format,signal
     const photo=i===preview.index?preview:await analyze(pages[i],i,signal)
     const name=String(i+1).padStart(3,'0')
     if(image){
-      const blob=await png(photo,strength,format==='transparent')
+      const blob=await png(photo,strength,format==='transparent',fine)
       if(!zip)return blob
       files[name+'.png']=new Uint8Array(await blob.arrayBuffer())
     }else{
       const doc=combined || await pdf.PDFDocument.create()
-      await append(doc,photo,strength,size,pdf)
+      await append(doc,photo,strength,size,pdf,fine)
       if(zip)files[name+'.pdf']=await doc.save()
     }
   }

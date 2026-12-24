@@ -95,6 +95,13 @@ progress{accent-color:#e7ad00;width:70%}
 #hint{color:var(--sub);font-size:14px;margin-top:8px}
 #text:focus{outline:2px solid #e6af0b;outline-offset:1px}
 #tuning .heading{min-height:22px}
+#finish{font-size:15px;margin-bottom:13px}
+#zoomTools,.effects{display:flex;align-items:center;gap:12px}
+.effects{gap:2px;padding:3px;border-radius:9px;background:var(--paper);border:1px solid var(--edge)}
+.effects button{padding:5px 11px;font-size:13px;color:var(--sub);border-radius:6px;white-space:nowrap}
+.effects button[aria-pressed=true]{font-weight:700;background:var(--yellow);color:#201f1c;box-shadow:0 1px 2px #0002}
+.effects button:hover{color:var(--ink)}
+.effects button[aria-pressed=true]:hover{color:#201f1c}
 #strength{margin:10px 0 3px;accent-color:#e2a912;width:100%;cursor:pointer}
 .scale{display:flex;justify-content:space-between;font-size:12px;color:var(--sub)}
 #proof{flex:1;display:flex;flex-direction:column;margin-top:10px;gap:9px}
@@ -103,12 +110,22 @@ progress{accent-color:#e7ad00;width:70%}
 #inspect img.sideways{width:100cqh;height:100cqw;max-width:none}
 #inspect.checker{background:repeating-conic-gradient(#f7f7f7 0 25%,#dedede 0 50%) 0 0/22px 22px}
 #lightbox{width:94vw;max-width:1400px;max-height:96dvh;padding:14px}
-#large{margin-top:10px;height:80dvh}
+#large{margin-top:10px;height:calc(95dvh - 145px)}
+#lightbox #inkAdjust{display:grid;align-items:center;grid-template-columns:auto minmax(50px,520px) auto;gap:14px;justify-content:center;margin-top:12px}
+#lightbox #inkAdjust .heading{display:contents}
+#lightbox #standard{grid-column:3;grid-row:1}
+#lightbox #strength{grid-column:2;grid-row:1;margin:0;min-width:0;height:28px}
+#lightbox .scale{display:none}
+@media(max-width:380px){
+ .effects button{padding:5px 7px}
+ #zoomTools{gap:6px}
+ #lightbox{padding:10px}
+}
 #large #inspect{height:100%;min-height:0}
 #large #inspect.actual{cursor:zoom-out;overflow:auto;display:block}
 #large #inspect.actual canvas,#large #inspect.actual img{position:static;width:auto;height:auto;min-width:100%;margin:auto;object-fit:contain}
 #proof .minor:hover{color:var(--ink)}
-@media(min-width:971px) and (max-height:875px){
+@media(min-width:971px) and (max-height:950px){
  .hero{min-height:184px;padding-block:10px}
  .scanner{width:310px}
  #options{gap:13px;margin:17px 0 20px}
