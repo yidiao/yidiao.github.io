@@ -38,7 +38,7 @@ function route(){
 window.addEventListener('hashchange',route)
 route()
 
-let pages = [], job, result
+let pages = [], job, result, current=0, scan=false, exporting=false
 function notice(msg=''){
   $('notice').textContent = msg
   $('notice').hidden = !msg
@@ -46,7 +46,8 @@ function notice(msg=''){
 function reset(){
   result = null
   $('text').value=''
-  $('copy').innerHTML=icon('copy')+'复制文字'
+  current=0
+  $('copy').innerHTML=icon('copy')+'复制全部文字'
   notice()
   render()
 }
@@ -57,11 +58,13 @@ function render(){
   $('result').hidden = !result
   $('working').hidden = !job
   $('paste').hidden = n>0
+  $('heading').textContent = result?'识别结果':'导入图片'
   $('count').textContent = n ? n+' 张':''
   $('clear').hidden = !n || !!job
-  $('options').disabled = !!job
-  $('convert').disabled = !!job
-  $('convert').innerHTML = result ? icon('download')+'下载 '+result.type : icon('scan')+(job?'正在转换…':'开始转换')
+  $('options').disabled = !!job || exporting
+  $('lang').disabled=$('plain').disabled=$('scan').disabled=!!result
+  $('source').inert=exporting
+  updateDownload()
   $('pages').replaceChildren()
   pages.forEach(({file,url,angle},index)=>{
     const row = document.createElement('div')
@@ -93,7 +96,8 @@ function render(){
 }
 $('drop').onclick=$('add').onclick=()=>$('file').click()
 function add(files){
-  if(job || !files.length) return
+  if(job || exporting || !files.length) return
+  if(result && !leaveEditor())return
   const allowed=[...files].filter(f=>/^image\/(png|jpeg|webp|bmp)$/i.test(f.type))
   for(const file of allowed) pages.push({file,url:URL.createObjectURL(file),angle:0})
   if(allowed.length) reset()
@@ -116,10 +120,54 @@ $('clear').onclick=()=>{
   pages=[]
   reset()
 }
-$('back').onclick=$('options').onchange=reset
+$('back').onclick=()=>{if(leaveEditor())reset()}
+function leaveEditor(){
+  return !result?.some(item=>item.edited) || confirm('返回图片会丢失已修改的文字。确定继续吗？')
+}
+function setMode(original){
+  scan=original
+  $('plain').ariaPressed=String(!scan)
+  $('scan').ariaPressed=String(scan)
+  $('size').options[0].hidden=$('size').options[0].disabled=!scan
+  $('size').value=scan?'auto':'a4'
+}
+$('plain').onclick=()=>setMode(false)
+$('scan').onclick=()=>setMode(true)
 $('merge').onclick=()=>{
   $('merge').ariaChecked=String($('merge').ariaChecked!=='true')
-  reset()
+  updateDownload()
+}
+const merged=()=>pages.length===1 || $('merge').ariaChecked==='true'
+const allText=()=>result.map(item=>item.text).join('\n\n')
+function updateDownload(){
+  const empty=result?.flatMap((item,i)=>item.text.trim()?[]:[i+1]) || []
+  $('convert').disabled=!!job || exporting || (!scan && empty.length>0)
+  const type=merged()?(scan?'原图 PDF':'纯文字 PDF'):'ZIP'
+  $('convert').innerHTML = exporting?'正在生成文件…':result?icon('download')+'下载'+type:icon('scan')+(job?'正在识别…':'开始识别')
+  if(!result)return
+  $('copy').disabled=$('saveText').disabled=empty.length===result.length
+  if(empty.length){
+    notice('第 '+empty.join('、')+' 张没有文字。'+(scan?'这些页面只能显示原图。':'请补充文字，或返回检查图片方向和识别语言，移除空白页后重试。'))
+  }else notice()
+}
+function showPage(index){
+  current=index
+  $('summary').textContent='第 '+(index+1)+' / '+result.length+' 张'
+  $('prev').hidden=$('next').hidden=result.length===1
+  $('prev').disabled=index===0
+  $('next').disabled=index===result.length-1
+  $('text').readOnly=scan
+  $('text').value=result[index].text
+  $('text').placeholder=scan?'未识别到文字':'未识别到文字，可在此补充正文。'
+  $('hint').textContent=scan?'PDF 将保留原图，下方为可搜索的文字层。':'可直接修改下方文字。PDF 只包含校对后的正文。'
+}
+$('prev').onclick=()=>showPage(current-1)
+$('next').onclick=()=>showPage(current+1)
+$('text').oninput=()=>{
+  result[current].text=$('text').value
+  result[current].edited=true
+  $('copy').innerHTML=icon('copy')+'复制全部文字'
+  updateDownload()
 }
 function download(data,name){
   const a=document.createElement('a')
@@ -130,14 +178,14 @@ function download(data,name){
 }
 $('copy').onclick=async()=>{
   try{
-    await navigator.clipboard.writeText($('text').value)
+    await navigator.clipboard.writeText(allText())
     $('copy').textContent='已复制'
   }catch{
     $('text').select()
-    notice('文字已选中，请手动复制。')
+    notice('当前页文字已选中，请手动复制。也可以保存全部文字为 TXT。')
   }
 }
-$('saveText').onclick=()=>download(new Blob(['\ufeff',$('text').value],{type:'text/plain;charset=utf-8'}),'识别文字.txt')
+$('saveText').onclick=()=>download(new Blob(['\ufeff',allText()],{type:'text/plain;charset=utf-8'}),'识别文字.txt')
 function progress(stage,percent){
   $('stage').textContent=stage
   document.querySelector('progress').value=percent
@@ -149,24 +197,39 @@ $('stop').onclick=()=>{
   reset()
 }
 $('convert').onclick=async()=>{
-  if(result) return download(result.blob,result.name)
-  if(job) return
+  if(job || exporting) return
+  if(result){
+    exporting=true
+    render()
+    let errorMessage
+    try {
+      const {exportPDF}=await import('./convert.js')
+      const blob=await exportPDF(result,$('size').value,merged(),scan)
+      const title=pages.length===1?pages[0].file.name.replace(/\.[^.]*$/,''):'扫描文档'
+      download(blob,title+(scan?'-原图':'-文字')+(merged()?'.pdf':'.zip'))
+    }catch(error){
+      console.error(error)
+      errorMessage=error.userMessage || '生成文件失败，已保留识别结果。请重试或保存 TXT。'
+    }finally{
+      exporting=false
+      render()
+      if(errorMessage)notice(errorMessage)
+    }
+    return
+  }
   if(!pages.length) return $('file').click()
   job = new AbortController()
   const {signal}=job
   reset()
   progress('加载本地识别引擎…',1)
   try {
-    const {convert} = await import('./convert.js')
+    const {recognize} = await import('./convert.js')
     signal.throwIfAborted()
-    const output=await convert(pages,$('lang').value,$('size').value,$('merge').ariaChecked==='true',signal,progress)
+    const output=await recognize(pages,$('lang').value,scan,signal,progress)
     signal.throwIfAborted()
     result=output
-    $('summary').textContent=pages.length+' 页转换完成'
-    $('text').value=output.text
-    $('text').placeholder='没有识别到文字，仍可下载图片 PDF。'
-    $('copy').disabled=$('saveText').disabled=!output.text
-    if(output.empty.length)notice('第 '+output.empty.join('、')+' 页未识别到文字，已保留原图。请检查语言和图片方向。')
+    showPage(0)
+    if(innerWidth<761)$('source').scrollIntoView({block:'start'})
   }catch(error){
     if(signal.aborted) return
     console.error(error)

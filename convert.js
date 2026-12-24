@@ -72,11 +72,9 @@ async function append(doc,data,image,size){
   }
 }
 
-export async function convert(pages,lang,size,merge,signal,progress){
+export async function recognize(pages,lang,scan,signal,progress){
   const base=new URL('./ocr/',document.baseURI).href
-  const texts=[],empty=[],files={}
-  const combined=merge || pages.length===1
-  const pdf=await PDFDocument.create()
+  const output=[]
   let worker, index=0, fail
   const failure=new Promise((_,reject)=>{fail=reject})
   const abort=()=>fail(signal.reason)
@@ -98,22 +96,21 @@ export async function convert(pages,lang,size,merge,signal,progress){
       progress('正在处理第 '+(index+1)+' / '+pages.length+' 页',12+84*index/pages.length)
       const image=await raster(page,index+1)
       signal.throwIfAborted()
-      const {data}=await worker.recognize(image,{pdfTitle:'Scanned page'},{text:true,pdf:true,blocks:true})
+      const formats={text:true,pdf:scan,blocks:scan}
+      let {data}=await worker.recognize(image,{pdfTitle:'Scanned page'},formats)
+      if(!data.text.trim() && !signal.aborted){
+        progress('正在重新识别第 '+(index+1)+' 页…',12+84*index/pages.length)
+        const retry=await worker.recognize(image,{tessedit_pageseg_mode:PSM.SINGLE_BLOCK},formats)
+        if(retry.data.text.trim())data=retry.data
+      }
       signal.throwIfAborted()
-      const text=clean(data.text)
-      texts.push(text)
-      if(!text)empty.push(index+1)
-      const target=combined?pdf:await PDFDocument.create()
-      await append(target,data,image,size)
+      const item={text:clean(data.text)}
+      if(scan) Object.assign(item,{data,image:{width:image.width,height:image.height}})
+      output.push(item)
       image.width=image.height=1
-      if(!combined) files[String(index+1).padStart(3,'0')+'.pdf']=await target.save()
       index++
     }
-    progress('正在生成文件…',98)
-    const blob = combined?new Blob([await pdf.save()],{type:'application/pdf'}):new Blob([zipSync(files,{level:0})],{type:'application/zip'})
-    const type=combined?'PDF':'ZIP'
-    const title=pages.length===1?pages[0].file.name.replace(/\.[^.]*$/,''):'扫描文档'
-    return {blob,name:title+'.'+type.toLowerCase(),type,text:texts.join('\n\n').trim(),empty}
+    return output
   }
   try {
     return await Promise.race([task(),failure])
@@ -121,4 +118,24 @@ export async function convert(pages,lang,size,merge,signal,progress){
     signal.removeEventListener('abort',abort)
     await worker?.terminate()
   }
+}
+
+export async function exportPDF(items,size,merge,scan){
+  const combined=merge || items.length===1
+  const files={}
+  const {renderText}=scan?{}:await import('./typeset.js')
+  async function makeDocument(group){
+    const doc=await PDFDocument.create()
+    if(scan){
+      for(const {data,image} of group)await append(doc,data,image,size)
+    }else{
+      await renderText(doc,group.map(item=>item.text),size)
+    }
+    return doc.save()
+  }
+  if(combined)return new Blob([await makeDocument(items)],{type:'application/pdf'})
+  for(const [index,item] of items.entries()){
+    files[String(index+1).padStart(3,'0')+'.pdf']=await makeDocument([item])
+  }
+  return new Blob([zipSync(files,{level:0})],{type:'application/zip'})
 }

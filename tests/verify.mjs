@@ -1,7 +1,7 @@
 import {chromium} from 'playwright-core'
 import {preview} from 'vite'
-import {readFile,mkdir} from 'node:fs/promises'
-import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs'
+import {readFile,mkdir,writeFile} from 'node:fs/promises'
+import {getDocument,OPS} from 'pdfjs-dist/legacy/build/pdf.mjs'
 import {unzipSync} from 'fflate'
 import assert from 'node:assert/strict'
 const dir='.test-output/'
@@ -38,45 +38,84 @@ try {
   await page.getByTitle('下移').first().click()
   assert.equal(await page.locator('.filename').first().textContent(),'1.png')
   await page.getByTitle('上移').last().click()
-  async function run(type){
+  async function recognize(){
     await page.click('#convert')
     await page.locator('#result:visible,#notice:visible').first().waitFor({timeout:90000})
     const notice=await page.locator('#notice').textContent()
     console.log('Result:',await page.inputValue('#text'),notice)
     assert.equal(notice,'')
-    const download=page.waitForEvent('download')
+  }
+  async function save(type){
+    const download=page.waitForEvent('download',{timeout:90000})
     await page.click('#convert')
     const path=dir+'test.'+type
     await (await download).saveAs(path)
     return readFile(path)
   }
-  async function inspect(bytes,count){
+  async function inspect(bytes,count,scan=false){
     const task=getDocument({data:new Uint8Array(bytes)})
     const doc=await task.promise
-    assert.equal(doc.numPages,count)
+    if(count)assert.equal(doc.numPages,count)
+    else assert(doc.numPages>=3)
     let text=''
-    for(let i=1;i<=count;i++){
+    for(let i=1;i<=doc.numPages;i++){
       const p=await doc.getPage(i)
+      const {fnArray}=await p.getOperatorList()
+      assert.equal(fnArray.some(op=>[OPS.paintImageXObject,OPS.paintInlineImageXObject,OPS.paintImageMaskXObject].includes(op)),scan)
+      if(!scan)assert(!fnArray.includes(OPS.setTextRenderingMode))
       const content=await p.getTextContent()
       const viewport=p.getViewport({scale:1})
       const surface=doc.canvasFactory.create(Math.ceil(viewport.width),Math.ceil(viewport.height))
       await p.render({canvasContext:surface.context,viewport}).promise
       const rgba=surface.context.getImageData(0,0,surface.canvas.width,surface.canvas.height).data
-      assert(rgba.filter((c,k)=>k%4===0 && c<90).length>1000,'Scanned page appears blank')
+      assert(rgba.filter((c,k)=>k%4===0 && c<90).length>40,'Page appears blank')
+      if(count===2 && !scan && i===1)await writeFile(dir+'text-page.png',surface.canvas.toBuffer('image/png'))
       doc.canvasFactory.destroy(surface)
       const line=content.items.map(item=>item.str).join('')
-      console.log(p.view,line)
+      console.log(p.view,line.slice(0,100),scan?'image + text':'visible text only')
       text+=line
     }
     await task.destroy()
     return text
   }
-  const combined=await inspect(await run('pdf'),2)
+  await recognize()
+  assert.equal(await page.locator('#text').isEditable(),true)
+  const first=await page.inputValue('#text')
+  await page.fill('#text','')
+  assert(await page.isDisabled('#convert'))
+  await page.fill('#text',first+'\n这是校对后添加的文字。\n繁體中文測試：魚鱗')
+  await page.click('#next')
+  assert.match(await page.inputValue('#text'),/浏览器/)
+  await page.click('#prev')
+  await page.screenshot({path:dir+'editor.png',fullPage:true})
+  const combined=await inspect(await save('pdf'),2)
+  assert.match(combined,/这是校对后添加的文字。/)
+  assert.match(combined,/繁體中文測試：魚鱗/)
   await page.click('#merge')
-  await page.selectOption('#size','a4')
-  const files=unzipSync(await run('zip'))
+  await page.selectOption('#size','letter')
+  const files=unzipSync(await save('zip'))
   assert.equal(Object.keys(files).length,2)
   for(const file of Object.values(files))await inspect(file,1)
+  await page.click('#merge')
+  await page.fill('#text','长文自动换行与分页。'.repeat(200)+'末尾测试')
+  assert.match(await inspect(await save('long.pdf'),0),/末尾测试/)
+  await page.click('#clear')
+  await page.click('#scan')
+  await page.setInputFiles('#file',inputs)
+  await recognize()
+  assert.match(await inspect(await save('scan.pdf'),2,true),/图片文字/)
+  await page.click('#clear')
+  await page.click('#plain')
+  const blank=await page.evaluate(()=>{
+    const c=document.createElement('canvas')
+    c.width=800;c.height=500
+    return c.toDataURL().split(',')[1]
+  })
+  await page.setInputFiles('#file',{name:'blank.png',mimeType:'image/png',buffer:Buffer.from(blank,'base64')})
+  await page.click('#convert')
+  await page.locator('#result').waitFor({timeout:90000})
+  assert(await page.isDisabled('#convert'))
+  assert.match(await page.textContent('#notice'),/没有文字/)
   await page.click('#clear')
   await page.click('#theme')
   await page.waitForTimeout(300)

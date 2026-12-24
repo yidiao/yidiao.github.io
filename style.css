@@ -86,6 +86,14 @@ footer button:hover,.minor:hover{text-decoration:underline;color:var(--ink)}
 #working>i{font-size:40px}
 progress{accent-color:#e7ad00;width:70%}
 #result textarea{border:1px solid var(--edge);padding:12px;flex:1;min-height:190px;background:var(--paper);resize:vertical;line-height:1.6;width:100%;margin:12px 0;border-radius:8px}
+.modes{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--line);border-radius:11px;overflow:hidden}
+.modes button{min-height:42px;font-size:14px;font-weight:600;gap:6px}
+.modes button+button{border-left:1.5px solid var(--line)}
+.modes [aria-pressed=true]{background:var(--yellow);color:#191811;opacity:1}
+.pager{display:flex;align-items:center;gap:4px;font-size:14px}
+.pager svg{transform:rotate(-90deg)}
+#hint{color:var(--sub);font-size:14px;margin-top:8px}
+#text:focus{outline:2px solid #e6af0b;outline-offset:1px}
 #notice{margin-top:22px;border-radius:10px;background:#ffedc1;color:#4b3312;padding:14px 18px;font-size:14px}
 dialog{color:var(--ink);width:min(510px,92%);max-height:85dvh}
 dialog::backdrop{background:#24221d65}
