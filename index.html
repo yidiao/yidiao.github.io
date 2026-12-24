@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Yidiao 的个人工具箱。在浏览器本地识别图片中的中英文，生成可搜索、可复制的 PDF。">
+  <meta name="description" content="在本地去掉纸张底色和阴影，保留原笔迹，导出黑白扫描 PDF、白底或透明 PNG。也支持 OCR 文字识别。">
   <link rel="icon" href="./logo.svg">
   <link rel="stylesheet" href="./style.css">
-  <title>图片转文字 PDF · Yidiao</title>
+  <title>文档扫描 · Yidiao</title>
 </head>
 <body>
   <header><div class="wrap bar">
@@ -23,8 +23,8 @@
     <section id="tools">
       <div class="hero">
         <div>
-          <h1>图片转文字 <span>PDF<svg viewBox="0 0 124 17" preserveAspectRatio="none" aria-hidden="true"><path d="M4 13Q44 0 117 6Q66 5 27 14" stroke="#ffcf31" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="6"/></svg></span></h1>
-          <p>识别图片中的文字，校对后排版成纯文字 PDF。</p>
+          <h1>文档<span>扫描<svg viewBox="0 0 124 17" preserveAspectRatio="none" aria-hidden="true"><path d="M4 13Q44 0 117 6Q66 5 27 14" stroke="#ffcf31" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="6"/></svg></span></h1>
+          <p id="intro">去除纸张底色和阴影，保留原笔迹，导出黑白 PDF 或 PNG。</p>
         </div>
         <img src="./scanner.svg" class="scanner" alt="">
       </div>
@@ -57,23 +57,40 @@
             <textarea id="text" spellcheck="false" aria-label="识别文字"></textarea>
             <div class="heading"><button id="copy" class="minor"><i data-icon="copy"></i>复制全部文字</button><button id="saveText" class="minor"><i data-icon="download"></i>保存 TXT</button></div>
           </div>
+          <div id="proof" hidden>
+            <div class="heading">
+              <div class="pager"><button class="icon" id="before" data-icon="up" aria-label="上一页"></button><b id="position"></b><button class="icon" id="after" data-icon="down" aria-label="下一页"></button></div>
+              <button class="minor" id="manage"><i data-icon="back"></i>管理图片</button>
+            </div>
+            <button id="inspect" aria-label="放大扫描预览"><canvas id="paper"></canvas><img id="original" hidden alt="原图"></button>
+            <div class="heading"><button class="minor" id="compare" aria-pressed="false">查看原图</button><button class="minor" id="zoom">放大查看</button></div>
+          </div>
         </section>
         <section class="panel prefs">
           <div class="heading"><h2><i data-icon="settings"></i>转换设置</h2><button class="icon" id="help" title="使用帮助" aria-label="使用帮助" data-icon="help"></button></div>
           <fieldset id="options">
-            <div class="modes" role="group" aria-label="PDF 输出方式">
-              <button id="plain" type="button" aria-pressed="true"><i data-icon="page"></i>纯文字 PDF</button>
-              <button id="scan" type="button" aria-pressed="false"><i data-icon="images"></i>保留原图</button>
+            <div class="modes" role="group" aria-label="处理方式">
+              <button id="bw" type="button" aria-pressed="true">黑白扫描</button>
+              <button id="plain" type="button" aria-pressed="false">纯文字 PDF</button>
+              <button id="scan" type="button" aria-pressed="false">原图识别</button>
             </div>
-            <label>识别语言<span class="select"><i data-icon="globe"></i>
+            <div id="tuning">
+              <div class="heading"><label for="strength">笔迹深浅</label><button id="standard" class="minor">恢复默认</button></div>
+              <input type="range" id="strength" value="50" min="0" max="100">
+              <div class="scale"><span>更干净</span><span>保留浅色笔迹</span></div>
+            </div>
+            <label id="output">导出格式<span class="select"><i data-icon="download"></i>
+              <select id="format"><option value="pdf">黑白扫描 PDF</option><option value="png">白底黑字 PNG</option><option value="transparent">透明底黑字 PNG</option></select><i data-icon="down"></i>
+            </span></label>
+            <label id="language" hidden>识别语言<span class="select"><i data-icon="globe"></i>
               <select id="lang"><option value="chi_sim+eng">简体中文 + 英文</option><option value="chi_tra+eng">繁体中文 + 英文</option><option value="chi_sim">简体中文</option><option value="chi_tra">繁体中文</option><option value="eng">英文</option></select><i data-icon="down"></i>
             </span></label>
-            <label>页面尺寸<span class="select"><i data-icon="page"></i>
-              <select id="size"><option value="auto" hidden disabled>跟随原图</option><option value="a4" selected>A4</option><option value="letter">Letter</option></select><i data-icon="down"></i>
+            <label id="paperSize">页面尺寸<span class="select"><i data-icon="page"></i>
+              <select id="size"><option value="auto">跟随原图</option><option value="a4">A4</option><option value="letter">Letter</option></select><i data-icon="down"></i>
             </span></label>
             <div class="switch-row"><div><b>合并为一个 PDF</b></div><button type="button" role="switch" aria-label="合并为一个 PDF" id="merge" aria-checked="true"></button></div>
           </fieldset>
-          <button class="btn yellow" id="convert"><i data-icon="scan"></i>开始识别</button>
+          <button class="btn yellow" id="convert"><i data-icon="scan"></i>开始扫描</button>
           <p class="privacy"><i data-icon="shield"></i>仅在本地处理，图片不会上传</p>
         </section>
       </div>
@@ -82,12 +99,14 @@
     <section id="info" hidden></section>
   </main>
   <footer class="wrap"><span>© 2026 Yidiao</span><button id="faq"><i data-icon="help"></i>使用帮助</button></footer>
+  <dialog id="lightbox"><div class="heading"><b>扫描预览</b><button class="icon" id="dismiss" data-icon="x" aria-label="关闭预览"></button></div><div id="large"></div></dialog>
   <dialog id="guide">
     <div class="heading"><h2>使用帮助</h2><button class="icon" data-icon="x" aria-label="关闭" id="close"></button></div>
-    <h3>如何生成纯文字 PDF？</h3><p>添加图片并将文字旋转朝上。选择识别语言，点「开始识别」。逐页校对或修改文字，再下载 PDF。每张图片的正文从新页开始，长文自动换行和分页，文件中不含照片。</p>
-    <h3>什么时候选「保留原图」？</h3><p>需要保留照片、印章或表格外观时使用。页面显示原图，文字层可以搜索、复制。要修改正文，请在识别前选择「纯文字 PDF」。</p>
-    <h3>如何分别保存多张图片？</h3><p>关闭「合并为一个 PDF」，即可下载含独立 PDF 的 ZIP 压缩包。转换后也可以复制文字或保存 TXT。</p>
-    <h3>为什么第一次转换需要等待？</h3><p>浏览器需要加载本站的识别引擎和语言包。图片和识别结果仅保留在当前页面，刷新后会清空。请及时下载。</p>
+    <h3>如何得到白底黑字的扫描件？</h3><p>添加图片，选择「黑白扫描」并开始扫描。向左调节可清除更多杂点，向右可保留较浅的字迹。所有页面共用一档设置，可翻页对照原图。深色图案、表格线和印章也可能保留。</p>
+    <h3>如何只保存黑色笔迹？</h3><p>在导出格式中选择「透明底黑字 PNG」。多张图片会打包成 ZIP。黑白扫描保留原来的位置与字形，无法选中文字。</p>
+    <h3>什么时候用文字识别？</h3><p>「纯文字 PDF」可以校对识别结果，生成重新排版的可复制文字。「原图识别」则保留原图，添加可搜索的文字层。</p>
+    <h3>如何分别保存多张图片？</h3><p>关闭「合并为一个 PDF」，即可下载含独立 PDF 的 ZIP 压缩包。选择文字识别模式后也可以复制文字或保存 TXT。</p>
+    <h3>图片在哪里处理？</h3><p>所有图片只在浏览器本地处理。黑白扫描无需语言包，文字识别会从本站加载识别引擎。刷新页面会清空图片和结果，请及时下载。</p>
     <h3>如何提高准确率？</h3><p>尽量使用清晰、平整、光照均匀的印刷文本。手写字、表格和复杂排版可能有误，重要信息请核对原图。</p>
   </dialog>
   <script type="module" src="./main.js"></script>

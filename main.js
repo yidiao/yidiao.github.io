@@ -1,4 +1,5 @@
 import {icon} from './icons.js'
+import {analyze,paint,saveScans} from './paper.js'
 const $ = id => document.getElementById(id)
 for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon)
 if (/Mac/.test(navigator.platform)) $('mod').textContent = '⌘'
@@ -26,12 +27,12 @@ function route(){
   }
   $('tools').hidden = view !== 'tools'
   $('info').hidden = view === 'tools'
-  document.title = (sections[view]?.[0] || '图片转文字 PDF') + ' · Yidiao'
+  document.title = (sections[view]?.[0] || '文档扫描') + ' · Yidiao'
   if(view!=='tools'){
     const [title,desc] = sections[view]
     $('info').innerHTML = `<h1>${title}</h1><p>${desc}</p>`+(view==='about'?
       '<a class="btn yellow" href="https://github.com/yidiao" target="_blank" rel="noopener noreferrer">访问 GitHub ↗</a>':
-      '<a href="#tools" class="panel"><img src="./scanner.svg" alt=""><div><h2>图片转文字 PDF ↗</h2><p>用浏览器本地 OCR 识别中文和英文，合并多张图片，导出可搜索的 PDF 或纯文本。</p></div></a>')
+      '<a href="#tools" class="panel"><img src="./scanner.svg" alt=""><div><h2>文档扫描 ↗</h2><p>去除纸张底色和阴影，生成黑白扫描件。也可以识别中英文，导出可搜索的 PDF。</p></div></a>')
   }
   window.scrollTo(0,0)
 }
@@ -39,11 +40,16 @@ window.addEventListener('hashchange',route)
 route()
 
 let pages = [], job, result, current=0, scan=false, exporting=false
+let bw=true, proof=null, frame=0
 function notice(msg=''){
   $('notice').textContent = msg
   $('notice').hidden = !msg
 }
 function reset(){
+  cancelAnimationFrame(frame)
+  proof=null
+  $('paper').width=$('paper').height=1
+  $('original').removeAttribute('src')
   result = null
   $('text').value=''
   current=0
@@ -54,15 +60,17 @@ function reset(){
 function render(){
   const n = pages.length
   $('drop').hidden = n>0
-  $('queue').hidden = !n || !!job || !!result
+  $('queue').hidden = !n || !!job || !!result || !!proof
+  $('proof').hidden = !proof || !!job
   $('result').hidden = !result
   $('working').hidden = !job
   $('paste').hidden = n>0
-  $('heading').textContent = result?'识别结果':'导入图片'
+  $('heading').textContent = result?'识别结果':proof?'扫描预览':'导入图片'
   $('count').textContent = n ? n+' 张':''
   $('clear').hidden = !n || !!job
   $('options').disabled = !!job || exporting
-  $('lang').disabled=$('plain').disabled=$('scan').disabled=!!result
+  $('lang').disabled=!!result
+  $('stop').textContent=bw?'取消':'取消识别'
   $('source').inert=exporting
   updateDownload()
   $('pages').replaceChildren()
@@ -124,15 +132,23 @@ $('back').onclick=()=>{if(leaveEditor())reset()}
 function leaveEditor(){
   return !result?.some(item=>item.edited) || confirm('返回图片会丢失已修改的文字。确定继续吗？')
 }
-function setMode(original){
-  scan=original
-  $('plain').ariaPressed=String(!scan)
-  $('scan').ariaPressed=String(scan)
-  $('size').options[0].hidden=$('size').options[0].disabled=!scan
-  $('size').value=scan?'auto':'a4'
+function setMode(mode){
+  if($(mode).ariaPressed==='true' || !leaveEditor())return
+  bw=mode==='bw'
+  scan=mode==='scan'
+  for(const id of ['bw','plain','scan'])$(id).ariaPressed=String(mode===id)
+  $('intro').textContent={
+    bw:'去除纸张底色和阴影，保留原笔迹，导出黑白 PDF 或 PNG。',
+    plain:'识别图片中的文字，校对后排版成纯文字 PDF。',
+    scan:'保留原始照片，叠加可搜索、可复制的文字层。'
+  }[mode]
+  $('language').hidden=bw
+  $('output').hidden=$('tuning').hidden=!bw
+  $('size').options[0].hidden=$('size').options[0].disabled=mode==='plain'
+  $('size').value=mode==='plain'?'a4':'auto'
+  reset()
 }
-$('plain').onclick=()=>setMode(false)
-$('scan').onclick=()=>setMode(true)
+for(const id of ['bw','plain','scan'])$(id).onclick=()=>setMode(id)
 $('merge').onclick=()=>{
   $('merge').ariaChecked=String($('merge').ariaChecked!=='true')
   updateDownload()
@@ -140,6 +156,14 @@ $('merge').onclick=()=>{
 const merged=()=>pages.length===1 || $('merge').ariaChecked==='true'
 const allText=()=>result.map(item=>item.text).join('\n\n')
 function updateDownload(){
+  const png=bw && $('format').value!=='pdf'
+  $('paperSize').hidden=$('merge').parentElement.hidden=png
+  if(bw){
+    const type=png?(pages.length>1?'PNG 压缩包':'PNG 图片'):merged()?'扫描 PDF':'PDF 压缩包'
+    $('convert').disabled=!!job
+    $('convert').innerHTML=job?'处理中…':proof?icon('download')+'下载'+type:icon('scan')+'开始扫描'
+    return
+  }
   const empty=result?.flatMap((item,i)=>item.text.trim()?[]:[i+1]) || []
   $('convert').disabled=!!job || exporting || (!scan && empty.length>0)
   const type=merged()?(scan?'原图 PDF':'纯文字 PDF'):'ZIP'
@@ -191,13 +215,92 @@ function progress(stage,percent){
   document.querySelector('progress').value=percent
   $('percent').textContent=Math.round(percent)+'%'
 }
+function compare(original){
+  $('paper').hidden=original
+  $('original').hidden=!original
+  $('compare').textContent=original?'查看扫描件':'查看原图'
+  $('compare').ariaPressed=String(original)
+}
+function redraw(){
+  if(!proof)return
+  compare(false)
+  $('inspect').classList.toggle('checker',$('format').value==='transparent')
+  paint($('paper'),proof,Number($('strength').value),$('format').value==='transparent')
+}
+$('strength').oninput=()=>{
+  cancelAnimationFrame(frame)
+  frame=requestAnimationFrame(redraw)
+}
+$('standard').onclick=()=>{$('strength').value='50';redraw()}
+$('format').onchange=()=>{updateDownload();redraw()}
+$('compare').onclick=()=>compare($('original').hidden)
+$('zoom').onclick=()=>{
+  $('large').append($('inspect'))
+  $('lightbox').showModal()
+}
+$('dismiss').onclick=()=>$('lightbox').close()
+$('lightbox').onclose=()=>{
+  $('proof').insertBefore($('inspect'),$('proof').lastElementChild)
+  $('inspect').classList.remove('actual')
+}
+$('inspect').onclick=()=>{
+  if($('lightbox').open)$('inspect').classList.toggle('actual')
+  else $('zoom').click()
+}
+$('before').onclick=()=>processScan(proof.index-1)
+$('after').onclick=()=>processScan(proof.index+1)
+$('manage').onclick=reset
+
+async function processScan(index){
+  if(job)return
+  job=new AbortController()
+  const {signal}=job
+  notice()
+  render()
+  try{
+    if(index!==undefined){
+      progress('正在去除第 '+(index+1)+' 页的底色…',35)
+      const next=await analyze(pages[index],index,signal)
+      signal.throwIfAborted()
+      proof=next
+      $('position').textContent='第 '+(index+1)+' / '+pages.length+' 页'
+      $('before').hidden=$('after').hidden=pages.length===1
+      $('before').disabled=index===0
+      $('after').disabled=index===pages.length-1
+      $('original').src=pages[index].url
+      $('original').style.transform='rotate('+pages[index].angle+'deg)'
+      $('original').classList.toggle('sideways',pages[index].angle%180!==0)
+      redraw()
+      if(innerWidth<761)$('source').scrollIntoView({block:'start'})
+    }else{
+      const format=$('format').value
+      const blob=await saveScans(pages,proof,{format,signal,progress,
+        size:$('size').value,merge:merged(),strength:Number($('strength').value)})
+      signal.throwIfAborted()
+      const title=pages.length===1?pages[0].file.name.replace(/\.[^.]*$/,''):'文档'
+      const ext=blob.type==='application/zip'?'zip':format==='pdf'?'pdf':'png'
+      download(blob,title+(format==='transparent'?'-透明笔迹':'-黑白扫描')+'.'+ext)
+    }
+  }catch(error){
+    if(signal.aborted)return
+    console.error(error)
+    notice(error.userMessage || '扫描失败，请尝试更小的图片或分批处理。')
+  }finally{
+    if(!signal.aborted){job=null;render()}
+  }
+}
 $('stop').onclick=()=>{
   job?.abort()
   job=null
-  reset()
+  if(bw)render()
+  else reset()
 }
 $('convert').onclick=async()=>{
   if(job || exporting) return
+  if(bw){
+    if(!pages.length)return $('file').click()
+    return processScan(proof?undefined:0)
+  }
   if(result){
     exporting=true
     render()

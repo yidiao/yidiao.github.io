@@ -4,10 +4,10 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import {getDocument,OPS} from 'pdfjs-dist/legacy/build/pdf.mjs'
 import {unzipSync} from 'fflate'
 import assert from 'node:assert/strict'
-const dir='.test-output/'
+const dir=process.env.LIVE?'.test-output/live/':'.test-output/'
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:4813}})
-const url=server.resolvedUrls.local[0]
+const url=process.env.LIVE?'https://yidiao.github.io/':server.resolvedUrls.local[0]
 const browser=await chromium.launch({channel:process.env.BROWSER || 'chrome',headless:true})
 try {
   const page=await browser.newPage({viewport:{width:1440,height:940}})
@@ -15,7 +15,9 @@ try {
   page.on('pageerror',e=>{errors.push(e);console.error(e)})
   page.on('console',m=>{if(['error','warning'].includes(m.type()))console.log(m.text().slice(0,200))})
   page.on('request',req=>{if(!req.url().startsWith(url) && req.url().startsWith('http'))errors.push(req.url())})
-  await page.goto(url)
+  const response=await page.goto(process.env.LIVE?url+'?v='+process.env.LIVE:url)
+  console.log('Site',response.status(),page.url(),await page.title())
+  assert.equal(response.status(),200)
   await page.screenshot({path:dir+'desktop.png',fullPage:true})
   await page.setViewportSize({width:390,height:844})
   await page.screenshot({path:dir+'mobile.png',fullPage:true})
@@ -34,6 +36,119 @@ try {
     },lines)
     inputs.push({name:i+'.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')})
   }
+  assert.equal(await page.getAttribute('#bw','aria-pressed'),'true')
+  const fixture=await page.evaluate(()=>{
+    const c=document.createElement('canvas')
+    c.width=940;c.height=540
+    const ctx=c.getContext('2d')
+    const paper=ctx.createLinearGradient(0,0,940,250)
+    paper.addColorStop(0,'#776858');paper.addColorStop(.48,'#ecd8ac')
+    paper.addColorStop(.7,'#fff1cd');paper.addColorStop(1,'#a69a81')
+    ctx.fillStyle=paper;ctx.fillRect(0,0,940,540)
+    ctx.fillStyle='#25211b'
+    ctx.font='bold 49px Microsoft YaHei,sans-serif'
+    ctx.fillText('读书笔记',78,120)
+    ctx.font='34px Microsoft YaHei,sans-serif'
+    ctx.fillText('纸张有底色，文字保留原来的位置。',78,225)
+    ctx.fillText('Document scan   /   2026',78,298)
+    ctx.fillRect(80,155,775,2)
+    ctx.lineWidth=5;ctx.lineCap='round';ctx.strokeStyle='#213888'
+    ctx.beginPath();ctx.moveTo(99,426)
+    ctx.bezierCurveTo(160,465,195,310,227,370)
+    ctx.bezierCurveTo(250,439,165,478,184,414)
+    ctx.bezierCurveTo(201,370,255,450,280,407)
+    ctx.bezierCurveTo(325,366,260,439,330,412)
+    ctx.lineTo(448,399);ctx.stroke()
+    ctx.fillStyle='rgba(30,30,30,.14)';ctx.fillRect(685,390,95,5)
+    return c.toDataURL().split(',')[1]
+  })
+  const photo={name:'paper.png',mimeType:'image/png',buffer:Buffer.from(fixture,'base64')}
+  await writeFile(dir+'before.png',photo.buffer)
+  await page.setInputFiles('#file',photo)
+  async function startScan(){
+    await page.click('#convert')
+    await page.locator('#proof:visible,#notice:visible').first().waitFor()
+    assert.equal(await page.textContent('#notice'),'')
+    await page.waitForSelector('#paper:visible')
+  }
+  await startScan()
+  await page.screenshot({path:dir+'scan-ui.png',fullPage:true})
+  await page.click('#compare')
+  assert(await page.isVisible('#original'))
+  await page.click('#compare')
+  await page.click('#zoom')
+  assert(await page.isVisible('#lightbox canvas'))
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#proof canvas')
+  await page.setViewportSize({width:390,height:844})
+  await page.screenshot({path:dir+'scan-mobile.png',fullPage:true})
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await page.setViewportSize({width:1280,height:840})
+  const ink=()=>page.evaluate(()=>document.querySelector('#paper').getContext('2d').getImageData(0,0,940,540).data.filter((v,i)=>i%4===0 && !v).length)
+  const normal=await ink()
+  await page.fill('#strength','95')
+  await page.waitForTimeout(200)
+  assert(await ink()>normal)
+  await page.click('#standard')
+  await page.selectOption('#format','png')
+  const white=await save('png')
+  await page.selectOption('#format','transparent')
+  const transparent=await save('alpha.png')
+  for(const [i,file] of [white,transparent].entries()){
+    const stats=await page.evaluate(async b64=>{
+      const img=new Image()
+      img.src='data:image/png;base64,'+b64;await img.decode()
+      const c=document.createElement('canvas')
+      c.width=img.width;c.height=img.height
+      const ctx=c.getContext('2d')
+      ctx.drawImage(img,0,0)
+      const data=ctx.getImageData(0,0,c.width,c.height).data
+      let black=0,white=0,clear=0,writing=0,noise=0
+      for(let n=0;n<data.length;n+=4){
+        const x=n/4%c.width,y=Math.floor(n/4/c.width)
+        if(data[n+3]===0)clear++
+        else if(!data[n]&&!data[n+1]&&!data[n+2] && data[n+3]===255){
+          black++
+          if(x<60||x>880||y<50||y>480)noise++
+          if(y>330 && x<500)writing++
+        }else if(data[n]===255&&data[n+1]===255&&data[n+2]===255&&data[n+3]===255)white++
+      }
+      return {black,white,clear,writing,noise}
+    },file.toString('base64'))
+    console.log('Output pixel counts',stats)
+    assert.equal(stats.black,normal)
+    assert.equal(stats.black+(i?stats.clear:stats.white),940*540)
+    assert.equal(stats.noise,0)
+    assert(stats.writing>1400)
+  }
+  await page.selectOption('#format','pdf')
+  const scanned=await save('bw.pdf')
+  const pdfTask=getDocument({data:new Uint8Array(scanned)})
+  const testPDF=await pdfTask.promise
+  const p=await testPDF.getPage(1)
+  assert.equal((await p.getTextContent()).items.length,0)
+  const surface=testPDF.canvasFactory.create(940,540)
+  await p.render({canvasContext:surface.context,viewport:p.getViewport({scale:200/72})}).promise
+  const rendered=surface.context.getImageData(0,0,940,540).data
+  const black=rendered.filter((v,i)=>i%4===0 && v<128).length
+  console.log('PDF ink pixels',black,normal)
+  assert(Math.abs(black-normal)<normal*.04)
+  await writeFile(dir+'rendered.png',surface.canvas.toBuffer('image/png'))
+  testPDF.canvasFactory.destroy(surface);await pdfTask.destroy()
+  await page.click('#manage')
+  await page.setInputFiles('#file',inputs.slice(0,1))
+  await startScan()
+  await page.click('#after')
+  await page.waitForSelector('#proof:visible')
+  assert.match(await page.textContent('#position'),/2 \/ 2/)
+  await page.selectOption('#format','png')
+  assert.equal(Object.keys(unzipSync(await save('images.zip'))).length,2)
+  await page.selectOption('#format','pdf')
+  const batch=getDocument({data:new Uint8Array(await save('batch.pdf'))})
+  assert.equal((await batch.promise).numPages,2)
+  await batch.destroy()
+  await page.click('#clear')
+  await page.click('#plain')
   await page.setInputFiles('#file',inputs)
   await page.getByTitle('下移').first().click()
   assert.equal(await page.locator('.filename').first().textContent(),'1.png')
