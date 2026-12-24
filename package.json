@@ -1,0 +1,29 @@
+{
+  "name": "yidiao-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Yidiao 的个人站与本地 OCR 工具",
+  "scripts": {
+    "dev": "node prepare.mjs && vite --host 127.0.0.1",
+    "build": "node build.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node tests/verify.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/chi_tra": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "fflate": "0.8.4",
+    "pdf-lib": "1.17.1",
+    "tesseract.js": "6.0.1"
+  },
+  "devDependencies": {
+    "pdfjs-dist": "6.5.438",
+    "playwright-core": "1.66.1",
+    "vite": "7.3.8"
+  }
+}

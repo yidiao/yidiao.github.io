@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Yidiao 的个人工具箱。在浏览器本地识别图片中的中英文，生成可搜索、可复制的 PDF。">
+  <link rel="icon" href="./logo.svg">
+  <link rel="stylesheet" href="./style.css">
+  <title>图片转文字 PDF · Yidiao</title>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <a class="brand" href="#home"><img src="./logo.svg" width="46" height="44" alt="">Yidiao</a>
+    <nav aria-label="主导航">
+      <a href="#home">首页</a><a href="#projects">项目</a><a href="#tools">工具箱</a><a href="#about">关于我</a>
+    </nav>
+    <div class="links">
+      <a href="https://github.com/yidiao" target="_blank" rel="noopener noreferrer" aria-label="GitHub 主页" title="GitHub 主页" data-icon="github"></a>
+      <button id="theme" data-icon="moon" aria-label="切换深色模式" title="切换深色模式"></button>
+    </div>
+  </div></header>
+  <main class="wrap">
+    <section id="tools">
+      <div class="hero">
+        <div>
+          <h1>图片转文字 <span>PDF<svg viewBox="0 0 124 17" preserveAspectRatio="none" aria-hidden="true"><path d="M4 13Q44 0 117 6Q66 5 27 14" stroke="#ffcf31" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="6"/></svg></span></h1>
+          <p>通过 OCR 识别图片中的文字，生成可搜索、可复制的 PDF。</p>
+        </div>
+        <img src="./scanner.svg" class="scanner" alt="">
+      </div>
+      <div class="workspace">
+        <section class="panel source" id="source">
+          <div class="heading">
+            <h2><i data-icon="images"></i>导入图片 <small id="count"></small></h2>
+            <button type="button" class="minor" id="clear" hidden><i data-icon="trash"></i>清空</button>
+            <span id="paste">粘贴图片 <kbd id="mod">Ctrl</kbd> + <kbd>V</kbd></span>
+          </div>
+          <input type="file" id="file" multiple accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+          <div class="drop" id="drop">
+            <img src="./upload.svg" alt="" width="126">
+            <h3>拖放图片到这里</h3>
+            <p>支持 JPG、PNG、WebP、BMP，可添加多张</p>
+            <button class="btn yellow" id="choose"><i data-icon="plus"></i>选择图片</button>
+          </div>
+          <div id="queue" hidden>
+            <div id="pages"></div>
+            <button class="more" id="add"><i data-icon="plus"></i>继续添加图片</button>
+          </div>
+          <div id="working" hidden aria-live="polite">
+            <i data-icon="scan"></i><h3 id="stage">正在准备</h3>
+            <progress value="0" max="100"></progress><p id="percent"></p>
+            <button class="minor" id="stop">取消转换</button>
+          </div>
+          <div id="result" hidden>
+            <div class="heading"><b id="summary"></b><button class="minor" id="back"><i data-icon="back"></i>返回图片</button></div>
+            <textarea id="text" spellcheck="false" readonly aria-label="识别文字"></textarea>
+            <div class="heading"><button id="copy" class="minor"><i data-icon="copy"></i>复制文字</button><button id="saveText" class="minor"><i data-icon="download"></i>保存 TXT</button></div>
+          </div>
+        </section>
+        <section class="panel prefs">
+          <div class="heading"><h2><i data-icon="settings"></i>转换设置</h2><button class="icon" id="help" title="使用帮助" aria-label="使用帮助" data-icon="help"></button></div>
+          <fieldset id="options">
+            <label>识别语言<span class="select"><i data-icon="globe"></i>
+              <select id="lang"><option value="chi_sim+eng">简体中文 + 英文</option><option value="chi_tra+eng">繁体中文 + 英文</option><option value="chi_sim">简体中文</option><option value="chi_tra">繁体中文</option><option value="eng">英文</option></select><i data-icon="down"></i>
+            </span></label>
+            <label>页面尺寸<span class="select"><i data-icon="page"></i>
+              <select id="size"><option value="auto">跟随原图</option><option value="a4">A4</option><option value="letter">Letter</option></select><i data-icon="down"></i>
+            </span></label>
+            <div class="switch-row"><div><b>合并为一个 PDF</b></div><button type="button" role="switch" aria-label="合并为一个 PDF" id="merge" aria-checked="true"></button></div>
+          </fieldset>
+          <button class="btn yellow" id="convert"><i data-icon="scan"></i>开始转换</button>
+          <p class="privacy"><i data-icon="shield"></i>仅在本地处理，图片不会上传</p>
+        </section>
+      </div>
+      <div role="alert" id="notice" hidden></div>
+    </section>
+    <section id="info" hidden></section>
+  </main>
+  <footer class="wrap"><span>© 2026 Yidiao</span><button id="faq"><i data-icon="help"></i>使用帮助</button></footer>
+  <dialog id="guide">
+    <div class="heading"><h2>使用帮助</h2><button class="icon" data-icon="x" aria-label="关闭" id="close"></button></div>
+    <h3>如何生成可搜索的 PDF？</h3><p>添加照片或截图，用箭头调整页序，旋转至文字朝上。选择识别语言和纸张尺寸，再点「开始转换」。PDF 保留图片外观，并在对应位置叠加可选中的文字。</p>
+    <h3>如何分别保存多张图片？</h3><p>关闭「合并为一个 PDF」，即可下载含独立 PDF 的 ZIP 压缩包。转换后也可以复制文字或保存 TXT。</p>
+    <h3>为什么第一次转换需要等待？</h3><p>浏览器需要加载本站的识别引擎和语言包。图片和识别结果仅保留在当前页面，刷新后会清空。请及时下载。</p>
+    <h3>如何提高准确率？</h3><p>尽量使用清晰、平整、光照均匀的印刷文本。手写字、表格和复杂排版可能有误，重要信息请核对原图。</p>
+  </dialog>
+  <script type="module" src="./main.js"></script>
+</body></html>
